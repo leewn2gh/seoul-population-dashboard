@@ -2,7 +2,13 @@
 
 서울시 실시간 인구데이터의 특정 기간 기록을 활용해, 서울 주요 장소의 시간대·요일별 인구와 혼잡도를 보여주는 시각화 대시보드입니다. 객체지향프로그래밍 팀 프로젝트.
 
-## 실행 방법
+## 바로 보기 (배포 주소)
+
+**https://seoul-population-4jo.streamlit.app**
+
+설치 없이 브라우저로 열면 됩니다. 한동안 접속이 없으면 서버가 잠들어 "Yes, get this app back up!" 버튼이 나오는데, 누르고 1분 정도 기다리면 열립니다.
+
+## 내 컴퓨터에서 실행하기
 
 ### 준비물
 - [Python 3.10 이상](https://www.python.org/downloads/) (설치할 때 "Add python.exe to PATH" 체크)
@@ -12,7 +18,7 @@
 ### 1. 저장소 받기
 
 ```bash
-git clone https://github.com/JNO-SW/seoul-population-dashboard.git
+git clone https://github.com/leewn2gh/seoul-population-dashboard.git
 cd seoul-population-dashboard
 ```
 
@@ -32,7 +38,7 @@ git checkout origin/data -- data/raw data/raw_city
 git restore --staged data
 ```
 
-- 이 단계를 건너뛰면 `data/sample`의 **가짜 데이터**(장소 8곳 × 2주)로 실행됩니다.
+- 이 단계를 건너뛰어도 실행할 때 `data` 브랜치의 수집 데이터를 자동으로 내려받습니다 (`data/downloaded`). 인터넷이 없으면 `data/sample`의 **가짜 데이터**(장소 8곳 × 2주)로 실행됩니다.
 - 받은 데이터는 `.gitignore`에 있어 커밋되지 않습니다. 최신 데이터가 필요할 때마다 다시 실행하면 됩니다.
 
 ### 4. 실행
@@ -99,12 +105,13 @@ DashboardApp ──▶ PlaceRepository ◆──▶ District ◆──▶ Place 
 - 자기 차트 파일 외에는 수정하지 않는다. 필요한 기능은 톡방에 요청
 - 함수 이름·매개변수·반환형은 바꾸지 않는다
 
-## 데이터 수집 (자동)
+## 데이터 수집 (자동, 종료)
 
-서울시 실시간 인구데이터 API는 현재 값만 제공하므로, GitHub Actions로 **1시간마다 자동 수집**해서 기간 데이터를 쌓습니다.
+서울시 실시간 인구데이터 API는 현재 값만 제공하므로, GitHub Actions로 **1시간마다 자동 수집**해서 기간 데이터를 쌓았습니다.
+**수집 기간: 2026-10-02 ~ 2026-12-01** (이후 예약 실행 해제, 필요하면 Actions 탭에서 직접 실행)
 
 - 수집 코드: `collector/collect.py` (인구데이터), `collector/collect_city.py` (도시데이터 요약: 도로소통·주차장·지하철·버스·문화행사·사고통제)
-- 자동 실행 설정: `.github/workflows/collect.yml` (매시 7분)
+- 자동 실행 설정: `.github/workflows/collect.yml` (매시 7분, 현재 꺼짐)
 - 저장 위치: **`data` 브랜치**의 `data/raw/` (인구), `data/raw_city/` (도시데이터 요약), 한국 시간 기준 날짜별 CSV
 - 장소 목록: `data/places.xlsx` (열린데이터광장 "서울시 주요 121장소 목록") — 장소 분류(관광특구, 공원 등)도 여기서 가져옵니다.
 
