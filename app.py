@@ -71,8 +71,9 @@ class DashboardApp:
 st.set_page_config(page_title="서울 인구 대시보드", layout="wide")
 
 
-@st.cache_resource
+@st.cache_resource(ttl=6 * 3600, show_spinner="수집 데이터를 불러오는 중입니다 (처음 한 번, 1분 정도)")
 def get_repo() -> PlaceRepository:
+    """6시간마다 새로 읽어서 그사이 수집된 데이터도 반영"""
     return load_repository()
 
 

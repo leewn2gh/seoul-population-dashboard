@@ -19,3 +19,5 @@ Thumbs.db
 data/raw/
 data/raw_city/
 data/samples/
+data/downloaded/
+data/downloaded_tmp/

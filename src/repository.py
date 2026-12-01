@@ -4,7 +4,12 @@
 수집 CSV를 읽어 Place / District / Record 객체를 만들고 조회 기능을 제공한다.
 차트 담당은 load_repository() 로 저장소를 받아 쓰면 된다.
 """
+import io
 import json
+import os
+import shutil
+import urllib.request
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
@@ -20,12 +25,49 @@ PLACES_FILE = DATA_DIR / "places.xlsx"            # 장소 분류
 DISTRICT_FILE = DATA_DIR / "place_district.csv"   # 장소 → 자치구 (AREA_CD, DISTRICT)
 PLACES_GEOJSON = DATA_DIR / "seoul_places.geojson"       # 장소 영역 (좌표 계산용)
 DISTRICTS_GEOJSON = DATA_DIR / "seoul_districts.geojson" # 자치구 경계
+DOWNLOAD_DIR = DATA_DIR / "downloaded"                   # data 브랜치에서 받은 수집 데이터 (git에 올리지 않음)
+DATA_URL = os.environ.get(
+    "DATA_URL", "https://codeload.github.com/leewn2gh/seoul-population-dashboard/zip/refs/heads/data")
 
 
-def load_repository() -> "PlaceRepository":
-    """실제 수집 데이터(data/raw)가 있으면 그걸, 없으면 가짜 데이터(data/sample)를 읽는다."""
+def download_data(url: str = DATA_URL, dest: Path = DOWNLOAD_DIR, timeout: int = 120) -> bool:
+    """
+    data 브랜치(GitHub Actions가 매시 수집한 CSV)를 zip으로 받아 dest/raw, dest/raw_city 에 푼다.
+    배포한 웹(Streamlit Cloud)에는 main 브랜치만 있어서, 실제 데이터를 이렇게 가져온다. 실패하면 False
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            archive = zipfile.ZipFile(io.BytesIO(resp.read()))
+    except Exception as e:
+        print(f"[안내] 수집 데이터를 받지 못했습니다 ({e}). 가짜 데이터로 실행합니다.")
+        return False
+    tmp = dest.with_name(dest.name + "_tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    for name in archive.namelist():                     # "<저장소>-data/data/raw/2026-10-02.csv"
+        parts = name.split("/")
+        if len(parts) == 4 and parts[1] == "data" and parts[2] in ("raw", "raw_city") and parts[3].endswith(".csv"):
+            target = tmp / parts[2] / parts[3]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(name))
+    if not any((tmp / "raw").glob("*.csv")):
+        shutil.rmtree(tmp, ignore_errors=True)
+        return False
+    shutil.rmtree(dest, ignore_errors=True)
+    tmp.rename(dest)
+    return True
+
+
+def load_repository(download: bool = True) -> "PlaceRepository":
+    """
+    읽는 순서
+      1) data/raw          직접 받아 둔 수집 데이터 (git archive origin/data ...)
+      2) data/downloaded   data 브랜치에서 자동으로 받은 수집 데이터 (웹 배포용)
+      3) data/sample       가짜 데이터 (인터넷이 없을 때)
+    """
     if any((DATA_DIR / "raw").glob("*.csv")):
         return PlaceRepository(DATA_DIR / "raw", DATA_DIR / "raw_city", DISTRICT_FILE)
+    if download and download_data():
+        return PlaceRepository(DOWNLOAD_DIR / "raw", DOWNLOAD_DIR / "raw_city", DISTRICT_FILE)
     return PlaceRepository(SAMPLE_DIR / "raw", SAMPLE_DIR / "raw_city", SAMPLE_DIR / "place_district.csv",
                            SAMPLE_DIR / "place_location.csv")
 
