@@ -6,9 +6,8 @@
 # 그 사이 들어온 예약 실행은 1개만 대기하고(나머지는 취소로 표시됨), 앞 실행이 끝나면 이어받는다.
 name: 인구 데이터 수집
 
+# 수집 종료 (2026-12-01): 예약 실행을 끄고, 필요할 때만 Actions 탭에서 직접 실행
 on:
-  schedule:
-    - cron: "7 * * * *"
   workflow_dispatch:
 
 permissions:
