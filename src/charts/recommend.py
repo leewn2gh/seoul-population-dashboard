@@ -6,7 +6,7 @@
 
     controls       위치, 요일, 시간, 장소 분류, 반경 선택
     summary_text   "중구 근처 월요일 9시에는 샘플_명동이 가기 좋아요 (추천도 67점)"
-    render         지도: 고른 위치(별) + 추천 장소(점, 혼잡 단계 색)
+    render         지도: 고른 위치(별) + 추천 장소(영역 테두리 + 점, 혼잡 단계 색)
     details        추천 장소 표 (이름, 거리, 추천도, 혼잡 단계)
 """
 import json
@@ -19,14 +19,14 @@ import streamlit as st
 
 from ..models import Place
 from ..recommend import WEEKDAYS, PlaceGeocoder, Recommender
-from ..repository import DISTRICTS_GEOJSON, PlaceRepository
+from ..repository import DISTRICTS_GEOJSON, PLACES_GEOJSON, PlaceRepository
 from .base import CONGESTION_COLORS, BaseChart, term
-from .congestion_map import BASE_COLOR, BORDER_COLOR, SELECTED_COLOR, object_josa, subject_josa
+from .congestion_map import (MAP_STYLE, SELECTED_COLOR, bw_district_labels_map, bw_district_outline_map,
+                             object_josa, subject_josa)
 
 ALL_CATEGORIES = "전체"
 DEFAULT_QUERY = "중구"       # 처음 열었을 때 위치
 TOP = 5                      # 추천 개수
-ASPECT = 1.8                 # 지도 가로 / 세로 비율
 
 
 class RecommendChart(BaseChart):
@@ -42,6 +42,7 @@ class RecommendChart(BaseChart):
         self._geocoder: Optional[PlaceGeocoder] = None
         self._geocoder_repo: Optional[int] = None
         self._district_geo: Optional[dict] = None
+        self._place_geo: Optional[dict] = None
 
     def controls(self, repo: PlaceRepository) -> None:
         """
@@ -104,42 +105,47 @@ class RecommendChart(BaseChart):
         circle_lat, circle_lng = self._circle(lat, lng, self.radius_km)
 
         fig = go.Figure()
-        # 1) 자치구 경계 (지도 페이지와 같은 바탕)
+        # 모든 층은 below=""로 배경 지도(도로·공원)보다 위에, 추가한 순서대로 쌓인다 (나중 것이 위)
+        # 1) 흑백 배경 지도(메인 페이지와 같은 CARTO Positron) 위에 검은 자치구 경계 + 구 이름
         geo = self._district_geojson()
-        names = [f["properties"]["name"] for f in geo["features"]]
-        fig.add_trace(go.Choropleth(
-            geojson=geo, featureidkey="properties.name", locations=names, z=[0] * len(names),
-            colorscale=[[0, BASE_COLOR], [1, BASE_COLOR]], showscale=False,
-            marker_line_color=BORDER_COLOR, marker_line_width=1, hovertemplate="%{location}<extra></extra>",
-        ))
-        # 2) 찾는 반경 (점선 원)
-        fig.add_trace(go.Scattergeo(
+        fig.add_trace(bw_district_outline_map(geo))
+        fig.add_trace(bw_district_labels_map(geo, size=13))
+        # 2) 찾는 반경 (원)
+        fig.add_trace(go.Scattermap(
             lat=circle_lat, lon=circle_lng, mode="lines", hoverinfo="skip", showlegend=False,
-            line=dict(color=SELECTED_COLOR, width=1.5, dash="dot"),
+            line=dict(color=SELECTED_COLOR, width=2), below="",
         ))
-        # 3) 추천 장소: 혼잡 단계 색 점 + 순위 숫자
+        # 3) 추천 장소의 영역: 혼잡 단계 색 테두리 + 옅은 색 채우기 (장소가 차지하는 구역이 보이게)
         if not df.empty:
-            fig.add_trace(go.Scattergeo(
+            self._add_place_areas(fig, repo, df)
+        # 4) 추천 장소: 흰 테두리 + 혼잡 단계 색 점 + 순위 숫자
+        if not df.empty:
+            fig.add_trace(go.Scattermap(
+                lat=df["lat"], lon=df["lng"], mode="markers", showlegend=False, hoverinfo="skip",
+                marker=dict(size=21, color="white"), below="",
+            ))
+            fig.add_trace(go.Scattermap(
                 lat=df["lat"], lon=df["lng"], mode="markers+text", showlegend=False,
                 text=[str(i + 1) for i in range(len(df))], textposition="top center",
-                textfont=dict(size=14),
-                marker=dict(size=16, color=[CONGESTION_COLORS[lv] for lv in df["level"]],
-                            line=dict(color="white", width=1.5)),
+                textfont=dict(size=15, color="#1A1A1A"),
+                marker=dict(size=16, color=[CONGESTION_COLORS[lv] for lv in df["level"]]), below="",
                 customdata=df[["name", "category", "distance_km", "score", "level"]],
                 hovertemplate=("<b>%{text}위 %{customdata[0]}</b> (%{customdata[1]})"
                                "<br>%{customdata[2]:.2f}km · 추천도 %{customdata[3]}점 (%{customdata[4]})<extra></extra>"),
             ))
-        # 4) 고른 위치 (별)
-        fig.add_trace(go.Scattergeo(
-            lat=[lat], lon=[lng], mode="markers", showlegend=False,
-            marker=dict(symbol="star", size=20, color=SELECTED_COLOR, line=dict(color="white", width=1)),
+        # 5) 고른 위치 (별 모양 다각형 — 배경 지도 스타일에 별 아이콘이 없어 직접 그린다)
+        star_lat, star_lng = self._star(lat, lng, self.radius_km * 0.06)
+        fig.add_trace(go.Scattermap(
+            lat=star_lat, lon=star_lng, mode="lines", fill="toself", showlegend=False,
+            fillcolor=SELECTED_COLOR, line=dict(color="white", width=1.5), below="",
             hovertemplate=f"<b>{self.query}</b> (고른 위치)<extra></extra>",
         ))
-        # 반경 원이 꽉 차게, 가로는 화면 비율(약 16:9)에 맞춰 넓게 범위 지정
-        half_lat = self.radius_km * 1.15 / 111.32
-        half_lng = half_lat * ASPECT / math.cos(math.radians(lat))
-        fig.update_geos(visible=False, projection_type="mercator",
-                        lataxis_range=[lat - half_lat, lat + half_lat], lonaxis_range=[lng - half_lng, lng + half_lng])
+        # 반경 원이 높이 620px 안에 꽉 차도록 확대 수준 계산 (Web 메르카토르: 512px 타일)
+        span_m = 2 * self.radius_km * 1.15 * 1000
+        m_per_px = span_m / 460            # 지도 높이 약 540px 중 원이 460px 정도 차지 (위아래 여백)
+        zoom = math.log2(156543.03 * math.cos(math.radians(lat)) / m_per_px) - 1
+        fig.update_layout(map=dict(style=MAP_STYLE, center=dict(lat=lat, lon=lng), zoom=zoom),
+                          uirevision=f"recommend-{self.query}-{self.radius_km}")   # 위치·반경이 같으면 화면 유지
         title = (f"{self.query} 반경 {self.radius_km:g}km · {WEEKDAYS[self.weekday]}요일 {self.hour}시 "
                  f"추천 {len(df)}곳")
         return [self._apply_theme(fig, height=620, title=title)]
@@ -185,10 +191,46 @@ class RecommendChart(BaseChart):
             self._geocoder, self._geocoder_repo = PlaceGeocoder(repo), id(repo)
         return self._geocoder
 
+    def _add_place_areas(self, fig: go.Figure, repo: PlaceRepository, df: pd.DataFrame) -> None:
+        """추천 장소 영역을 혼잡 단계별로 묶어 그린다 (단계마다 테두리 색이 달라서 단계별로 한 층씩)"""
+        code_of = {p.name: p.code for p in repo.all()}
+        geo = self._place_geojson()
+        has_area = {f["properties"]["AREA_CD"] for f in geo["features"]}
+        for level, part in df.groupby("level", sort=False):
+            codes = [code_of.get(n) for n in part["name"]]
+            codes = [c for c in codes if c in has_area]
+            if not codes:
+                continue
+            color = CONGESTION_COLORS[level]
+            fill = "rgba({}, {}, {}, 0.22)".format(*(int(color[i:i + 2], 16) for i in (1, 3, 5)))
+            fig.add_trace(go.Choroplethmap(
+                geojson=geo, featureidkey="properties.AREA_CD", locations=codes, z=[0] * len(codes),
+                colorscale=[[0, fill], [1, fill]], showscale=False, hoverinfo="skip",
+                marker_line_color=color, marker_line_width=2.5, below="",
+            ))
+
+    def _place_geojson(self) -> dict:
+        if self._place_geo is None:
+            self._place_geo = json.loads(PLACES_GEOJSON.read_text(encoding="utf-8"))
+        return self._place_geo
+
     def _district_geojson(self) -> dict:
         if self._district_geo is None:
             self._district_geo = json.loads(DISTRICTS_GEOJSON.read_text(encoding="utf-8"))
         return self._district_geo
+
+    @staticmethod
+    def _star(lat: float, lng: float, size_km: float):
+        """(lat, lng) 중심, 바깥 반지름 size_km인 오각별 꼭짓점 (위도 목록, 경도 목록)"""
+        dlat = size_km / 111.32
+        dlng = size_km / (111.32 * math.cos(math.radians(lat)))
+        lats, lngs = [], []
+        for i in range(11):
+            r = 1.0 if i % 2 == 0 else 0.42
+            a = math.pi / 2 + i * math.pi / 5
+            lats.append(lat + dlat * r * math.sin(a))
+            lngs.append(lng + dlng * r * math.cos(a))
+        return lats, lngs
 
     @staticmethod
     def _circle(lat: float, lng: float, radius_km: float, n: int = 72):

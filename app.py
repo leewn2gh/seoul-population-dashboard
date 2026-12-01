@@ -56,13 +56,14 @@ class DashboardApp:
         if cards:
             for col, (k, v) in zip(st.columns(len(cards)), cards.items()):
                 col.metric(k, v)
-        for fig in call("render", self.repo, self.place, default=[]) or []:
-            st.plotly_chart(fig, width="stretch")
+        # key를 고정해야 사이드바 장소만 바꿀 때 지도를 새로 만들지 않고 바뀐 부분만 갱신한다
+        for i, fig in enumerate(call("render", self.repo, self.place, default=[]) or []):
+            st.plotly_chart(fig, width="stretch", key=f"{name}-render-{i}")
         if type(chart).details is not BaseChart.details:          # details를 만든 페이지만
             with st.expander("자세히 보기"):
                 call("detail_controls", self.repo)
-                for fig in call("details", self.repo, self.place, default=[]) or []:
-                    st.plotly_chart(fig, width="stretch")
+                for i, fig in enumerate(call("details", self.repo, self.place, default=[]) or []):
+                    st.plotly_chart(fig, width="stretch", key=f"{name}-details-{i}")
         if missing:
             st.info(f"{chart.owner} 담당: 구현 전 ({', '.join(missing)})")
         st.caption(f"담당: {chart.owner}")
